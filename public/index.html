@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WhatsApp Dashboard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { height: 100%; }
+  body {
+    height: 100%;
+    width: 100%;
+    display: grid;
+    grid-template-rows: 48px 1fr;
+    background: #0f1117;
+    color: #e8eaf0;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    overflow: hidden;
+  }
+
+  /* ── HEADER ── */
+  header {
+    grid-row: 1;
+    background: #1a1d27;
+    border-bottom: 1px solid #2e3350;
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  header h1 { font-size: 16px; font-weight: 600; color: #25d366; white-space: nowrap; }
+  .badge { background: #22263a; border: 1px solid #2e3350; border-radius: 20px; padding: 2px 10px; font-size: 12px; color: #7b82a0; }
+  #status-dot { width: 8px; height: 8px; border-radius: 50%; background: #444; margin-left: auto; }
+  #status-dot.live { background: #25d366; box-shadow: 0 0 6px #25d366; }
+
+  /* ── MAIN LAYOUT ── */
+  .layout {
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    overflow: hidden;
+  }
+  .layout.panel-open {
+    grid-template-columns: 220px 1fr 380px;
+  }
+
+  /* ── SIDEBAR ── */
+  aside {
+    background: #1a1d27;
+    border-right: 1px solid #2e3350;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  aside h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #7b82a0;
+    padding: 14px 14px 6px;
+  }
+  .filter-item {
+    display: block;
+    padding: 8px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    border-left: 3px solid transparent;
+    color: #7b82a0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    width: 100%;
+  }
+  .filter-item:hover { background: #22263a; color: #e8eaf0; }
+  .filter-item.active { border-left-color: #25d366; color: #e8eaf0; background: #22263a; }
+  .filter-divider { height: 1px; background: #2e3350; margin: 6px 0; }
+
+  /* ── TABS ── */
+  .tabs { display: flex; background: #1a1d27; border-bottom: 1px solid #2e3350; padding: 0 14px; gap: 4px; flex-shrink: 0; }
+  .tab { padding: 10px 16px; font-size: 13px; cursor: pointer; color: #7b82a0; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tab:hover { color: #e8eaf0; }
+  .tab.active { color: #25d366; border-bottom-color: #25d366; }
+  .tab .tab-count { font-size: 11px; background: #22263a; border-radius: 10px; padding: 1px 6px; margin-left: 5px; }
+
+  /* ── MAIN CONTENT ── */
+  main {
+    display: grid;
+    grid-template-rows: auto 48px 1fr;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .toolbar {
+    background: #1a1d27;
+    border-bottom: 1px solid #2e3350;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .toolbar input {
+    flex: 1;
+    min-width: 0;
+    background: #22263a;
+    border: 1px solid #2e3350;
+    border-radius: 7px;
+    padding: 6px 12px;
+    color: #e8eaf0;
+    font-size: 13px;
+    outline: none;
+  }
+  .toolbar input:focus { border-color: #128c7e; }
+  .toolbar select {
+    background: #22263a;
+    border: 1px solid #2e3350;
+    border-radius: 7px;
+    padding: 6px 8px;
+    color: #e8eaf0;
+    font-size: 13px;
+    outline: none;
+    max-width: 130px;
+  }
+  #msg-count { font-size: 12px; color: #7b82a0; white-space: nowrap; }
+
+  /* ── MESSAGE LIST ── */
+  #messages {
+    overflow-y: auto;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .msg-card {
+    background: #1a1d27;
+    border: 1px solid #2e3350;
+    border-radius: 9px;
+    padding: 10px 13px;
+    cursor: pointer;
+  }
+  .msg-card:hover { background: #22263a; }
+  .msg-card.selected { border-color: #128c7e; background: #22263a; }
+  .msg-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .msg-sender { font-size: 12px; font-weight: 600; color: #25d366; }
+  .msg-sender.me { color: #d97706; }
+  .msg-type-badge { font-size: 10px; padding: 1px 6px; border-radius: 10px; background: #22263a; color: #7b82a0; border: 1px solid #2e3350; }
+  .msg-time { font-size: 11px; color: #7b82a0; margin-left: auto; }
+  .msg-text { font-size: 13px; color: #e8eaf0; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .watch-btn { margin-left: auto; background: none; border: none; cursor: pointer; font-size: 14px; opacity: 0.35; padding: 0 2px; }
+  .watch-btn:hover, .watch-btn.on { opacity: 1; }
+  .person-item { display: flex; align-items: center; gap: 8px; padding: 6px 14px; cursor: pointer; font-size: 13px; color: #7b82a0; }
+  .person-item:hover { background: #22263a; color: #e8eaf0; }
+  .person-item input[type=checkbox] { accent-color: #25d366; width: 14px; height: 14px; cursor: pointer; flex-shrink: 0; }
+  .person-item.checked { color: #e8eaf0; }
+
+  /* ── ACTION PANEL ── */
+  #panel {
+    background: #1a1d27;
+    border-left: 1px solid #2e3350;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #panel.open { display: flex; }
+
+  .panel-header {
+    padding: 13px 16px;
+    border-bottom: 1px solid #2e3350;
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  #panel-close { background: none; border: none; color: #7b82a0; cursor: pointer; font-size: 20px; line-height: 1; }
+  #panel-close:hover { color: #e8eaf0; }
+
+  .panel-body { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .panel-msg-preview { background: #22263a; border: 1px solid #2e3350; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; color: #e8eaf0; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow-y: auto; }
+
+  .panel-section { display: flex; flex-direction: column; gap: 6px; }
+  .panel-section h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #7b82a0; }
+  .panel-section label { font-size: 12px; color: #7b82a0; }
+  .panel-section input, .panel-section textarea {
+    width: 100%;
+    background: #22263a;
+    border: 1px solid #2e3350;
+    border-radius: 7px;
+    padding: 7px 10px;
+    color: #e8eaf0;
+    font-size: 13px;
+    outline: none;
+    font-family: inherit;
+    resize: vertical;
+  }
+  .panel-section input:focus, .panel-section textarea:focus { border-color: #128c7e; }
+
+  .btn { border: none; border-radius: 7px; padding: 8px 15px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .btn:hover { filter: brightness(1.1); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn-github { background: #6e40c9; color: #fff; }
+  .btn-claude { background: #d97706; color: #fff; }
+  .btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #github-result { font-size: 12px; color: #25d366; word-break: break-all; }
+
+  #claude-output {
+    background: #0f1117;
+    border: 1px solid #2e3350;
+    border-radius: 7px;
+    padding: 10px 12px;
+    font-size: 12px;
+    font-family: 'Cascadia Code', 'Consolas', monospace;
+    color: #b0bec5;
+    white-space: pre-wrap;
+    word-break: break-word;
+    min-height: 60px;
+    max-height: 280px;
+    overflow-y: auto;
+    display: none;
+  }
+
+  .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 8px; color: #7b82a0; font-size: 14px; }
+  .empty .icon { font-size: 36px; }
+
+  @keyframes flash-in { from { background: #1a3a2a; border-color: #25d366; } to { background: #1a1d27; border-color: #2e3350; } }
+  .msg-card.new { animation: flash-in 1.2s ease-out forwards; }
+  .msg-card.alert { border-color: #e6a817 !important; background: #1f1a0e !important; }
+  .msg-card.alert .msg-text mark { background: #e6a817; color: #0f1117; border-radius: 3px; padding: 0 2px; font-style: normal; }
+
+  /* ── TAKEOVER ALERT ── */
+  @keyframes pulse-bg { 0%,100% { background: rgba(230,168,23,0.15); } 50% { background: rgba(230,168,23,0.35); } }
+  @keyframes scale-in { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  #alert-overlay {
+    display: none;
+    position: fixed; inset: 0; z-index: 9999;
+    background: rgba(0,0,0,0.88);
+    animation: pulse-bg 0.8s ease-in-out infinite;
+    align-items: center; justify-content: center;
+    flex-direction: column; gap: 24px;
+    cursor: pointer;
+  }
+  #alert-overlay.show { display: flex; }
+  #alert-box {
+    background: #1a1400;
+    border: 3px solid #e6a817;
+    border-radius: 16px;
+    padding: 36px 44px;
+    max-width: 680px;
+    width: 90%;
+    animation: scale-in 0.2s ease-out;
+    box-shadow: 0 0 60px rgba(230,168,23,0.5);
+  }
+  #alert-icon { font-size: 56px; text-align: center; }
+  #alert-sender { font-size: 20px; font-weight: 700; color: #e6a817; margin: 12px 0 6px; }
+  #alert-text { font-size: 22px; color: #fff; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  #alert-text mark { background: #e6a817; color: #000; border-radius: 4px; padding: 0 4px; }
+  #alert-meta { font-size: 13px; color: #7b82a0; margin-top: 12px; }
+  #alert-dismiss { font-size: 15px; color: #7b82a0; text-align: center; letter-spacing: 1px; }
+  #alert-queue { font-size: 13px; color: #e6a817; text-align: center; }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2e3350; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>💬 WhatsApp Dashboard</h1>
+  <span class="badge" id="total-badge">0 messages</span>
+  <div id="status-dot"></div>
+</header>
+
+<div class="layout" id="layout">
+  <aside>
+    <h2>Filter</h2>
+    <div class="filter-item active" data-filter="all">All messages</div>
+    <div class="filter-item" data-filter="private">Private chats</div>
+    <div class="filter-item" data-filter="group">Group chats</div>
+    <div class="filter-divider"></div>
+    <div style="padding: 4px 10px 6px;">
+      <input type="text" id="chat-search" placeholder="Search chats…" style="width:100%;background:#22263a;border:1px solid #2e3350;border-radius:6px;padding:5px 9px;color:#e8eaf0;font-size:12px;outline:none;" />
+    </div>
+    <h2>Private</h2>
+    <div id="chat-list-private"></div>
+    <div class="filter-divider"></div>
+    <h2>Groups</h2>
+    <div id="chat-list-group"></div>
+    <div class="filter-divider"></div>
+    <h2>Watch list</h2>
+    <div style="padding: 4px 10px 6px;">
+      <input type="text" id="people-search" placeholder="Search people…" style="width:100%;background:#22263a;border:1px solid #2e3350;border-radius:6px;padding:5px 9px;color:#e8eaf0;font-size:12px;outline:none;" />
+    </div>
+    <div id="people-list"></div>
+  </aside>
+
+  <main>
+    <div class="tabs" id="tab-bar"></div>
+    <div class="toolbar">
+      <input type="text" id="search" placeholder="Search messages…" />
+      <input type="text" id="sender-search" placeholder="Filter by sender…" style="max-width:160px" />
+      <span id="msg-count"></span>
+    </div>
+    <div id="messages"></div>
+  </main>
+
+  <div id="panel">
+    <div class="panel-header">
+      <span>Actions</span>
+      <button id="panel-close">×</button>
+    </div>
+    <div class="panel-body">
+      <div class="panel-msg-preview" id="panel-preview"></div>
+
+      <div class="panel-section">
+        <h3>GitHub Issue</h3>
+        <label>Title</label>
+        <input type="text" id="gh-title" placeholder="Issue title…" />
+        <label>Body</label>
+        <textarea id="gh-body" rows="3"></textarea>
+        <div class="btn-row">
+          <button class="btn btn-github" id="btn-github">Create Issue</button>
+          <span id="github-result"></span>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h3>Ask Claude Code</h3>
+        <label>Prompt</label>
+        <textarea id="claude-prompt" rows="3"></textarea>
+        <div class="btn-row">
+          <button class="btn btn-claude" id="btn-claude">Run Claude</button>
+        </div>
+        <div id="claude-output"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="alert-overlay">
+  <div id="alert-box">
+    <div id="alert-icon">🔔</div>
+    <div id="alert-sender"></div>
+    <div id="alert-text"></div>
+    <div id="alert-meta"></div>
+  </div>
+  <div id="alert-dismiss">CLICK ANYWHERE TO DISMISS</div>
+  <div id="alert-queue"></div>
+</div>
+
+<script>
+const ALERT_KEYWORDS = ['Advanced', 'A-frame', 'session', 'Left', 'Biete', 'Verkaufe'];
+const ALERT_RE = new RegExp(ALERT_KEYWORDS.map(k => k.replace(/[-]/g, '\\$&')).join('|'), 'i');
+
+let allMessages = [];
+let fetchedIds = new Set(); // tracks ALL ids ever fetched — never reset
+let selectedMsg = null;
+let activeFilter = 'all';
+let activeChat = null;
+let activeTab = 'all';
+let includedGroups = [];
+let watchedUsers = new Set(JSON.parse(localStorage.getItem('watchedUsers') || '[]'));
+let alertedIds = new Set(JSON.parse(localStorage.getItem('alertedIds') || '[]'));
+
+function saveAlerted() { localStorage.setItem('alertedIds', JSON.stringify([...alertedIds])); }
+
+function saveWatched() { localStorage.setItem('watchedUsers', JSON.stringify([...watchedUsers])); }
+
+const $ = id => document.getElementById(id);
+
+function renderTabs() {
+  const bar = $('tab-bar');
+  bar.innerHTML = '';
+  const tabs = [
+    { id: 'all', label: 'All' },
+    ...includedGroups.map(g => ({ id: 'group:' + g, label: g })),
+    { id: 'watched', label: 'Watched' },
+  ];
+  tabs.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'tab' + (activeTab === t.id ? ' active' : '');
+    el.dataset.tab = t.id;
+    const countSpan = document.createElement('span');
+    countSpan.className = 'tab-count';
+    countSpan.id = 'count-' + t.id.replace(':', '-');
+    el.appendChild(document.createTextNode(t.label + ' '));
+    el.appendChild(countSpan);
+    el.addEventListener('click', () => {
+      activeTab = t.id;
+      document.querySelectorAll('[data-tab]').forEach(e => e.classList.remove('active'));
+      el.classList.add('active');
+      renderMessages();
+    });
+    bar.appendChild(el);
+  });
+  updateTabCounts();
+}
+
+function updateTabCounts() {
+  const countEl = id => document.getElementById('count-' + id.replace(':', '-'));
+  if (countEl('all')) countEl('all').textContent = allMessages.filter(m => m.type === 'private').length;
+  includedGroups.forEach(g => {
+    const el = countEl('group:' + g);
+    if (!el) return;
+    const grp = g.toLowerCase();
+    let count = allMessages.filter(m => matchesGroupTab(grp, m.groupName));
+    if (grp in ALERT_ONLY_GROUPS) count = count.filter(m => ALERT_RE.test(m.text));
+    el.textContent = count.length;
+  });
+  const watchedEl = countEl('watched');
+  if (watchedEl) watchedEl.textContent = allMessages.filter(m => watchedUsers.has(m.pushName || m.from)).length;
+}
+
+async function loadMessages() {
+  const params = new URLSearchParams({ limit: '500' });
+  if (activeFilter !== 'all') params.set('type', activeFilter);
+  if (activeChat) params.set('chat', activeChat);
+  const q = $('search').value.trim();
+  if (q) params.set('q', q);
+
+  const res = await fetch('/api/messages?' + params);
+  const fetched = await res.json();
+  const isFirstLoad = fetchedIds.size === 0;
+
+  const newMsgs = fetched.filter(m => !fetchedIds.has(m.id));
+  newMsgs.forEach(m => fetchedIds.add(m.id));
+
+  allMessages = fetched;
+  $('total-badge').textContent = allMessages.length + ' messages';
+  $('status-dot').className = 'live';
+
+  if (isFirstLoad) {
+    renderMessages();
+  } else if (newMsgs.length) {
+    prependMessages(newMsgs);
+    $('msg-count').textContent = tabFilter(allMessages).length + ' shown';
+  }
+}
+
+async function loadChats() {
+  const res = await fetch('/api/chats');
+  const chats = await res.json();
+
+  // build unique senders list for the people picker
+  allPeople = [...new Set(chats.map(c => c.name).filter(Boolean))].sort();
+  renderPeopleList();
+
+  // Populate chat list
+  allChats = chats;
+  renderChatList();
+}
+
+let allChats = [];
+let allPeople = [];
+
+function renderPeopleList() {
+  const q = ($('people-search').value || '').trim().toLowerCase();
+  const list = $('people-list');
+  list.innerHTML = '';
+  const filtered = q ? allPeople.filter(p => p.toLowerCase().includes(q)) : allPeople;
+  filtered.forEach(name => {
+    const row = document.createElement('label');
+    row.className = 'person-item' + (watchedUsers.has(name) ? ' checked' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = watchedUsers.has(name);
+    cb.addEventListener('change', () => {
+      if (cb.checked) watchedUsers.add(name); else watchedUsers.delete(name);
+      saveWatched();
+      row.classList.toggle('checked', cb.checked);
+      renderMessages();
+    });
+    row.appendChild(cb);
+    row.appendChild(document.createTextNode(name));
+    list.appendChild(row);
+  });
+}
+
+function renderChatList() {
+  const q = ($('chat-search').value || '').trim().toLowerCase();
+  const filtered = q ? allChats.filter(c => c.name.toLowerCase().includes(q)) : allChats;
+
+  const privateList = $('chat-list-private');
+  const groupList = $('chat-list-group');
+  privateList.innerHTML = '';
+  groupList.innerHTML = '';
+
+  filtered.forEach(c => {
+    const div = document.createElement('div');
+    div.className = 'filter-item' + (activeChat === c.chat ? ' active' : '');
+    div.textContent = c.name.length > 24 ? c.name.slice(0, 24) + '…' : c.name;
+    div.title = c.name;
+    div.dataset.chat = c.chat;
+    div.addEventListener('click', () => {
+      activeChat = activeChat === c.chat ? null : c.chat;
+      activeFilter = 'all';
+      document.querySelectorAll('[data-filter]').forEach(el => el.classList.remove('active'));
+      document.querySelector('[data-filter="all"]').classList.add('active');
+      document.querySelectorAll('[data-chat]').forEach(el => el.classList.remove('active'));
+      if (activeChat) div.classList.add('active');
+      loadMessages();
+    });
+    (c.type === 'group' ? groupList : privateList).appendChild(div);
+  });
+}
+
+// groups where tab = keyword-alert messages only, and the group name must also contain an extra word
+const ALERT_ONLY_GROUPS = { 'ticketbörse': 'advanced' };
+
+function matchesGroupTab(grp, groupName) {
+  const n = (groupName || '').toLowerCase();
+  if (!n.includes(grp)) return false;
+  const extra = ALERT_ONLY_GROUPS[grp];
+  if (extra && !n.includes(extra)) return false;
+  return true;
+}
+
+function tabFilter(msgs) {
+  if (activeTab === 'all') return msgs.filter(m => m.type === 'private');
+  if (activeTab === 'watched') return msgs.filter(m => watchedUsers.has(m.pushName || m.from));
+  if (activeTab.startsWith('group:')) {
+    const grp = activeTab.slice(6).toLowerCase();
+    const filtered = msgs.filter(m => matchesGroupTab(grp, m.groupName));
+    if (grp in ALERT_ONLY_GROUPS) return filtered.filter(m => ALERT_RE.test(m.text));
+    return filtered;
+  }
+  return msgs;
+}
+
+function renderMessages() {
+  const container = $('messages');
+  const senderF = $('sender-search').value.trim().toLowerCase();
+  let msgs = tabFilter(allMessages);
+  if (senderF) msgs = msgs.filter(m => (m.pushName || m.from).toLowerCase().includes(senderF));
+
+  updateTabCounts();
+
+  if (!msgs.length) {
+    container.innerHTML = '<div class="empty"><div class="icon">💬</div>No messages found</div>';
+    $('msg-count').textContent = '';
+    return;
+  }
+  $('msg-count').textContent = msgs.length + ' shown';
+  container.innerHTML = '';
+  msgs.forEach(msg => container.appendChild(makeCard(msg)));
+}
+
+function prependMessages(msgs) {
+  const container = $('messages');
+  const senderF = $('sender-search').value.trim().toLowerCase();
+  let filtered = tabFilter(msgs);
+  if (senderF) filtered = filtered.filter(m => (m.pushName || m.from).toLowerCase().includes(senderF));
+  filtered = [...filtered].sort((a, b) => b.timestamp - a.timestamp);
+  filtered.forEach(msg => {
+    const card = makeCard(msg, true);
+    container.prepend(card);
+  });
+  updateTabCounts();
+
+  // browser notification for keyword matches — only once per message
+  const alertMsgs = msgs.filter(m => ALERT_RE.test(m.text) && !alertedIds.has(m.id));
+  alertMsgs.forEach(m => { alertedIds.add(m.id); notify(m); });
+  if (alertMsgs.length) saveAlerted();
+}
+
+const alertQueue = [];
+let alertShowing = false;
+
+function notify(msg) {
+  alertQueue.push(msg);
+  if (!alertShowing) showNextAlert();
+}
+
+function showNextAlert() {
+  if (!alertQueue.length) { alertShowing = false; return; }
+  alertShowing = true;
+  const msg = alertQueue.shift();
+  const sender = msg.fromMe ? 'me' : (msg.pushName || msg.from);
+  const d = new Date(msg.timestamp * 1000);
+
+  $('alert-sender').textContent = sender;
+  $('alert-text').innerHTML = esc(msg.text).replace(
+    new RegExp(ALERT_KEYWORDS.map(k => k.replace(/[-]/g, '\\$&')).join('|'), 'gi'),
+    m => `<mark>${m}</mark>`
+  );
+  $('alert-meta').textContent = d.toLocaleString();
+  $('alert-queue').textContent = alertQueue.length ? `+${alertQueue.length} more alert${alertQueue.length > 1 ? 's' : ''}` : '';
+  $('alert-overlay').classList.add('show');
+  beep();
+}
+
+$('alert-overlay').addEventListener('click', () => {
+  $('alert-overlay').classList.remove('show');
+  setTimeout(showNextAlert, 200);
+});
+
+function beep() {
+  try {
+    const ctx = new AudioContext();
+    const times = [0, 0.18, 0.36];
+    times.forEach(t => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.4, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.15);
+      o.start(ctx.currentTime + t);
+      o.stop(ctx.currentTime + t + 0.15);
+    });
+  } catch {}
+}
+
+function makeCard(msg, isNew = false) {
+  const card = document.createElement('div');
+  card.className = 'msg-card' + (isNew ? ' new' : '') + (selectedMsg?.id === msg.id ? ' selected' : '');
+  const d = new Date(msg.timestamp * 1000);
+  const time = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+    + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const sender = msg.fromMe ? 'me' : (msg.pushName || msg.from);
+  const isWatched = watchedUsers.has(sender);
+  const hasAlert = ALERT_RE.test(msg.text);
+  if (hasAlert) card.classList.add('alert');
+  const highlightedText = esc(msg.text).replace(
+    new RegExp(ALERT_KEYWORDS.map(k => k.replace(/[-]/g, '\\$&')).join('|'), 'gi'),
+    m => `<mark>${m}</mark>`
+  );
+  card.innerHTML = `
+    <div class="msg-meta">
+      <span class="msg-sender${msg.fromMe ? ' me' : ''}">${esc(sender)}</span>
+      <span class="msg-type-badge">${msg.type}</span>
+      ${hasAlert ? '<span style="font-size:13px;" title="Keyword match">🔔</span>' : ''}
+      <span class="msg-time">${time}</span>
+      <button class="watch-btn${isWatched ? ' on' : ''}" title="${isWatched ? 'Unwatch' : 'Watch'} ${esc(sender)}">★</button>
+    </div>
+    <div class="msg-text">${highlightedText}</div>`;
+  card.querySelector('.watch-btn').addEventListener('click', e => {
+    e.stopPropagation();
+    const s = msg.fromMe ? 'me' : (msg.pushName || msg.from);
+    if (watchedUsers.has(s)) watchedUsers.delete(s); else watchedUsers.add(s);
+    saveWatched();
+    renderMessages();
+  });
+  card.addEventListener('click', e => selectMessage(msg, e.currentTarget));
+  return card;
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function selectMessage(msg, card) {
+  selectedMsg = msg;
+  document.querySelectorAll('.msg-card').forEach(c => c.classList.remove('selected'));
+  card.classList.add('selected');
+
+  $('panel').classList.add('open');
+  $('layout').classList.add('panel-open');
+  $('panel-preview').textContent = msg.text;
+  $('gh-title').value = msg.text.length > 80 ? msg.text.slice(0, 80) + '…' : msg.text;
+  $('gh-body').value = `From: ${msg.pushName || msg.from}\nChat: ${msg.chat}\nTime: ${new Date(msg.timestamp * 1000).toLocaleString()}\n\n${msg.text}`;
+  $('claude-prompt').value = msg.text;
+  $('github-result').textContent = '';
+  $('claude-output').style.display = 'none';
+  $('claude-output').textContent = '';
+}
+
+$('panel-close').addEventListener('click', () => {
+  $('panel').classList.remove('open');
+  $('layout').classList.remove('panel-open');
+  selectedMsg = null;
+  document.querySelectorAll('.msg-card').forEach(c => c.classList.remove('selected'));
+});
+
+document.querySelectorAll('[data-filter]').forEach(el => {
+  el.addEventListener('click', () => {
+    activeFilter = el.dataset.filter;
+    activeChat = null;
+    document.querySelectorAll('[data-filter]').forEach(e => e.classList.remove('active'));
+    document.querySelectorAll('[data-chat]').forEach(e => e.classList.remove('active'));
+    el.classList.add('active');
+    loadMessages();
+  });
+});
+
+$('people-search').addEventListener('input', renderPeopleList);
+$('chat-search').addEventListener('input', renderChatList);
+$('search').addEventListener('input', debounce(loadMessages, 300));
+$('sender-search').addEventListener('input', debounce(renderMessages, 200));
+
+$('btn-github').addEventListener('click', async () => {
+  const title = $('gh-title').value.trim();
+  const body = $('gh-body').value.trim();
+  if (!title) return;
+  $('btn-github').disabled = true;
+  $('github-result').textContent = 'Creating…';
+  try {
+    const res = await fetch('/api/github', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, body }),
+    });
+    const data = await res.json();
+    $('github-result').textContent = data.url || data.error || 'Done';
+  } catch (e) {
+    $('github-result').textContent = 'Error: ' + e.message;
+  } finally {
+    $('btn-github').disabled = false;
+  }
+});
+
+$('btn-claude').addEventListener('click', async () => {
+  const prompt = $('claude-prompt').value.trim();
+  if (!prompt) return;
+  $('btn-claude').disabled = true;
+  const out = $('claude-output');
+  out.style.display = 'block';
+  out.textContent = '';
+  try {
+    const res = await fetch('/api/claude', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+    });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const payload = line.slice(6);
+        if (payload === '[DONE]') break;
+        try { out.textContent += JSON.parse(payload); } catch {}
+        out.scrollTop = out.scrollHeight;
+      }
+    }
+  } catch (e) {
+    out.textContent = 'Error: ' + e.message;
+  } finally {
+    $('btn-claude').disabled = false;
+  }
+});
+
+function debounce(fn, ms) {
+  let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+if (Notification.permission === 'default') Notification.requestPermission();
+
+async function init() {
+  try {
+    const cfg = await fetch('/api/config').then(r => r.json());
+    includedGroups = cfg.includedGroups || [];
+  } catch {}
+  renderTabs();
+  await loadMessages();
+  await loadChats();
+  setInterval(() => { loadMessages(); loadChats(); }, 3000);
+}
+
+init();
+</script>
+</body>
+</html>

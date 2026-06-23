@@ -3,20 +3,31 @@ import makeWASocket, {
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
+  isJidGroup,
 } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import pino from 'pino';
 import path from 'path';
-import { handleTask } from './tasks';
+import qrcode from 'qrcode-terminal';
+import { saveMessage, loadSeenIds, saveGroupName, getGroupNames, getUnnamedGroupChats } from './store';
 
-const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
+const logger = pino({ level: process.env.LOG_LEVEL || 'silent' });
 const SESSION_PATH = path.join(__dirname, 'session');
-const ALLOWED_NUMBERS = (process.env.ALLOWED_NUMBERS || '')
-  .split(',')
-  .map((n) => n.trim().replace('+', '') + '@s.whatsapp.net');
-const TRIGGER_PREFIX = process.env.TRIGGER_PREFIX || '';
+const MAX_RETRIES = 10;
+const groupNameCache = new Map<string, string>();
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let activeSocket: ReturnType<typeof makeWASocket> | null = null;
 
-export async function startWhatsApp() {
+export async function startWhatsApp(retryCount = 0) {
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  if (activeSocket) { try { activeSocket.end(undefined as any); } catch {} activeSocket = null; }
+  if (retryCount === 0) {
+    loadSeenIds();
+    // preload persisted group names into in-memory cache
+    for (const [chat, name] of Object.entries(getGroupNames())) {
+      groupNameCache.set(chat, name);
+    }
+  }
   const { state, saveCreds } = await useMultiFileAuthState(SESSION_PATH);
   const { version } = await fetchLatestBaileysVersion();
 
@@ -26,57 +37,103 @@ export async function startWhatsApp() {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger as any),
     },
-    printQRInTerminal: true,
+    printQRInTerminal: false,
     logger: logger as any,
+    syncFullHistory: true,
   });
 
+  activeSocket = sock;
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
     if (qr) {
       console.log('\n📱 Scan this QR code with WhatsApp (Settings → Linked Devices → Link a Device)\n');
+      qrcode.generate(qr, { small: true });
     }
 
     if (connection === 'close') {
-      const shouldReconnect =
-        (lastDisconnect?.error as Boom)?.output?.statusCode !== DisconnectReason.loggedOut;
-      console.log('Connection closed. Reconnecting:', shouldReconnect);
-      if (shouldReconnect) startWhatsApp();
+      const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
+      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      if (shouldReconnect) {
+        if (retryCount >= MAX_RETRIES) {
+          console.error(`Max reconnection attempts (${MAX_RETRIES}) reached. Exiting.`);
+          process.exit(1);
+        }
+        const delay = Math.min(1000 * 2 ** retryCount, 60000);
+        console.log(`Reconnecting in ${delay / 1000}s (attempt ${retryCount + 1}/${MAX_RETRIES})...`);
+        reconnectTimer = setTimeout(() => startWhatsApp(retryCount + 1), delay);
+      } else {
+        console.log('Logged out. Exiting.');
+        process.exit(0);
+      }
     } else if (connection === 'open') {
-      console.log('✅ WhatsApp connected!');
+      retryCount = 0;
+      console.log('✅ WhatsApp connected — listening for messages');
+      // backfill group names for historical messages
+      const unnamed = getUnnamedGroupChats();
+      if (unnamed.length) {
+        console.log(`Resolving group names for ${unnamed.length} chats…`);
+        for (const chat of unnamed) {
+          sock.groupMetadata(chat).then(meta => {
+            groupNameCache.set(chat, meta.subject);
+            saveGroupName(chat, meta.subject);
+            console.log(`  resolved: ${chat} → ${meta.subject}`);
+          }).catch(() => {});
+        }
+      }
     }
   });
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
-
+  function processMessages(messages: any[], source: string) {
+    let saved = 0;
     for (const msg of messages) {
-      if (!msg.message || msg.key.fromMe) continue;
-
-      const sender = msg.key.remoteJid || '';
       const text =
-        msg.message.conversation ||
-        msg.message.extendedTextMessage?.text ||
+        msg.message?.conversation ||
+        msg.message?.extendedTextMessage?.text ||
         '';
 
-      if (!text) continue;
+      if (!text || !msg.key?.remoteJid) continue;
 
-      // Check allowlist
-      if (ALLOWED_NUMBERS.length > 0 && !ALLOWED_NUMBERS.includes(sender)) {
-        logger.debug({ sender }, 'Message from non-allowed number, ignoring');
-        continue;
+      const chat = msg.key.remoteJid;
+      const isGroup = isJidGroup(chat);
+
+      const entry = {
+        id: msg.key.id ?? '',
+        timestamp: (msg.messageTimestamp as number) ?? Date.now(),
+        from: msg.key.participant ?? msg.key.remoteJid,
+        fromMe: msg.key.fromMe ?? false,
+        chat,
+        type: isGroup ? 'group' as const : 'private' as const,
+        text,
+        pushName: msg.pushName ?? undefined,
+        groupName: groupNameCache.get(chat),
+      };
+
+      if (saveMessage(entry)) {
+        saved++;
+        if (source === 'live') {
+          const label = entry.fromMe ? 'me' : (entry.pushName || entry.from);
+          console.log(`[${entry.type}] ${label}: ${text}`);
+        }
+
+        if (isGroup && !groupNameCache.has(chat)) {
+          sock.groupMetadata(chat).then(meta => {
+            groupNameCache.set(chat, meta.subject);
+            saveGroupName(chat, meta.subject);
+          }).catch(() => groupNameCache.set(chat, chat));
+        }
       }
-
-      // Check trigger prefix
-      if (TRIGGER_PREFIX && !text.startsWith(TRIGGER_PREFIX)) {
-        logger.debug({ text }, 'No trigger prefix, ignoring');
-        continue;
-      }
-
-      const task = TRIGGER_PREFIX ? text.slice(TRIGGER_PREFIX.length).trim() : text;
-
-      console.log(`\n📩 Task received from ${sender}:\n"${task}"\n`);
-      await handleTask(task, sender);
     }
+    return saved;
+  }
+
+  // history sync — fires on connect with messages WhatsApp pushes to linked devices
+  sock.ev.on('messaging-history.set', ({ messages, isLatest }) => {
+    const saved = processMessages(messages as any[], 'history');
+    if (saved > 0) console.log(`📥 History sync: saved ${saved} new messages (isLatest=${isLatest})`);
+  });
+
+  sock.ev.on('messages.upsert', ({ messages }) => {
+    processMessages(messages, 'live');
   });
 }

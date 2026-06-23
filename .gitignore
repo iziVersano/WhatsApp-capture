@@ -3,3 +3,5 @@ dist/
 .env
 src/session/
 *.log
+messages.jsonl
+groupNames.json
